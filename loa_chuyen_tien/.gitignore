@@ -1,0 +1,15 @@
+__pycache__/
+.venv/
+.idea/
+
+# Giọng nói và kết quả sinh ra. Khi nộp bài phải nén kèm data/tu và data/cau.
+data/tu/*.wav
+data/cau/*.wav
+data/ranh_gioi.json
+bai_nghe/
+ket_qua.wav
+
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

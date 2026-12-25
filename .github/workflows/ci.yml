@@ -15,6 +15,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y python3-numpy python3-scipy
       - name: Kiểm thử
         run: python3 -m unittest discover -s tests -v
+      - name: Kiểm thử loa chuyển tiền
+        working-directory: loa_chuyen_tien
+        run: python3 -m unittest discover -s tests -t . -v
       - name: Kiểm tra danh sách dữ liệu
         run: python3 scripts/check_data.py --no-wav
       - name: Biên dịch công cụ
