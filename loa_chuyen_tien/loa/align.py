@@ -9,13 +9,23 @@ from pathlib import Path
 import numpy as np
 
 from .lpc import analyse, synthesise
-from .units import SENTENCE_AMOUNTS, UNITS
+from .units import ENDS_WITH_U, FINALS, SENTENCE_AMOUNTS, SONORANT_INITIALS, UNITS
 from .vn_numbers import announcement_units
-from .wavio import RATE, read_wav, speech_range
+from .wavio import RATE, frame_levels, read_wav, speech_range
 
 HOP = RATE // 200  # 5 ms
 SIZE = 400
+MAX_PAUSE = 0.8    # có người nghỉ khá lâu sau "đã nhận"
+MIN_SNR = 15       # tiếng nói phải lớn hơn nền chừng này dB, nếu không thì chữ nghe không rõ
 MIN_WORD = 0.08    # từ ngắn hơn 80 ms coi như không được đọc
+
+
+def _mel(freq):
+    return 2595 * np.log10(1 + freq / 700)
+
+
+_EDGES = np.linspace(_mel(100), _mel(7000), 26)
+CENTRES = 700 * (10 ** (_EDGES[1:-1] / 2595) - 1)  # tần số giữa của từng dải (Hz)
 
 
 def spectrum_levels(x):
@@ -25,12 +35,8 @@ def spectrum_levels(x):
     frames = padded[np.arange(count)[:, None] * HOP + np.arange(SIZE)] * np.hanning(SIZE)
     power = np.abs(np.fft.rfft(frames, 512)) ** 2
 
-    def mel(freq):
-        return 2595 * np.log10(1 + freq / 700)
-
-    edges = np.linspace(mel(100), mel(7000), 26)
-    centres, width = edges[1:-1], edges[1] - edges[0]
-    bank = np.maximum(0, 1 - np.abs(mel(np.fft.rfftfreq(512, 1 / RATE)) - centres[:, None]) / width)
+    distance = np.abs(_mel(np.fft.rfftfreq(512, 1 / RATE)) - _EDGES[1:-1, None])
+    bank = np.maximum(0, 1 - distance / (_EDGES[1] - _EDGES[0]))
     levels = np.log(power @ bank.T + 1e-8)
     return np.maximum(levels, levels.max() - 9)
 
@@ -61,7 +67,7 @@ def find_boundaries(sentence, words):
 
     words: danh sách đoạn âm thanh của từng từ, đã chỉnh độ dài gần với khi nói liền.
     """
-    start, stop = speech_range(sentence, max_gap=0.5)
+    start, stop = speech_range(sentence, max_gap=MAX_PAUSE)
     target = spectrum_levels(sentence[start:stop])
     reference = [spectrum_levels(word) for word in words]
     ends = np.cumsum([len(r) for r in reference])[:-1]
@@ -82,6 +88,50 @@ def find_boundaries(sentence, words):
     return [int(start + b * HOP) for b in bounds] + [int(stop)]
 
 
+def refine_cuts(sentence, bounds, units):
+    """Dời vạch cắt ở hai kiểu ranh giới mà chỗ âm nhỏ nhất không phải là ranh giới thật.
+
+    - Nguyên âm rồi tới m, n, l, ngh: chỗ nhỏ nhất nằm giữa phụ âm, làm "hai" trong "hai mươi"
+      nghe thành "hai m-". Cắt lúc miệng vừa khép, tức là lúc dải 1,5-4,5 kHz tụt mạnh nhất.
+      Âm u cuối "sáu", "triệu" tắt dần và chỉ mạnh ở dưới 1,4 kHz, nên chờ dải này tắt gần hết.
+    - Trước "sáu": chỗ nhỏ nhất nằm giữa âm s và nguyên âm. Cắt lúc tiếng xì (trên 4,5 kHz) bắt đầu.
+    """
+    levels = spectrum_levels(sentence)
+    formants = levels[:, (CENTRES > 1400) & (CENTRES < 4700)].mean(axis=1)
+    rounded = levels[:, (CENTRES > 450) & (CENTRES < 1400)].mean(axis=1)
+    hiss = levels[:, CENTRES > 4500].mean(axis=1)
+    result = list(bounds)
+    for i in range(1, len(units)):
+        old, first = bounds[i] // HOP, result[i - 1] // HOP + 10
+        if units[i - 1] in ENDS_WITH_U and units[i] in SONORANT_INITIALS:
+            near = np.arange(max(first, old - 20), min(old + 8, len(levels)))
+            floor = near[int(rounded[near].argmin())]
+            before = np.arange(max(first, floor - 40), floor + 1)
+            limit = rounded[floor] + 0.3 * (rounded[before].max() - rounded[floor])
+            result[i] = int(before[rounded[before] >= limit][-1] + 1) * HOP
+        elif units[i - 1] in FINALS["nguyen_am"] and units[i] in SONORANT_INITIALS:
+            near = range(max(first, old - 20, 4), min(old + 13, len(levels) - 4))
+            drops = [formants[t - 4 : t].mean() - formants[t : t + 4].mean() for t in near]
+            if drops and max(drops) > 0:
+                result[i] = near[int(np.argmax(drops))] * HOP
+        elif units[i] == "saus":
+            near = np.arange(max(first, old - 40), min(old + 20, len(levels)))
+            peak = near[int(hiss[near].argmax())]
+            before = np.arange(max(first, peak - 40), peak + 1)
+            limit = hiss[before].min() + 0.3 * (hiss[peak] - hiss[before].min())
+            quiet = before[hiss[before] < limit]
+            if len(quiet):
+                result[i] = int(quiet[-1] + 1) * HOP
+    return result
+
+
+def _snr(x, start, stop):
+    """Tiếng nói lớn hơn nền bao nhiêu dB."""
+    levels = frame_levels(x)
+    frame = RATE // 100
+    return np.percentile(levels[start // frame : stop // frame], 90) - np.percentile(levels, 8)
+
+
 def align_sentences(data, words, unit_pace):
     """Căn mọi câu đã thu.
 
@@ -98,14 +148,17 @@ def align_sentences(data, words, unit_pace):
 
     paces = []
     for name, (x, units) in list(sentences.items()):
-        span = speech_range(x, max_gap=0.5)
+        span = speech_range(x, max_gap=MAX_PAUSE)
         isolated = sum(len(words[u]) * unit_pace.get(u, 1.0) for u in units)
         pace = (span[1] - span[0]) / isolated if span else 0
-        if 0.4 <= pace <= 1.5:
-            paces.append(pace)
-        else:
+        if not 0.4 <= pace <= 1.5:
             result["loi"][name] = "độ dài không khớp nội dung"
             del sentences[name]
+        elif _snr(x, *span) < MIN_SNR:
+            result["loi"][name] = "nền quá ồn, chữ nghe không rõ"
+            del sentences[name]
+        else:
+            paces.append(pace)
     if not paces:
         return result
     result["nhip"] = round(float(np.median(paces)), 3)
@@ -121,5 +174,5 @@ def align_sentences(data, words, unit_pace):
             word = UNITS[units[int(lengths.argmin())]]
             result["loi"][name] = f"có vẻ đọc thiếu chữ '{word}'"
         else:
-            result["cau"][name] = bounds
+            result["cau"][name] = refine_cuts(x, bounds, units)
     return result

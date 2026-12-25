@@ -29,6 +29,7 @@ class Chunk:
     audio: np.ndarray
     start: int
     stop: int
+    pitch: float = 1.0  # hệ số nâng hay hạ giọng của cả đoạn
 
 
 def level_at(audio, position, rate, half=0.012):
@@ -106,7 +107,7 @@ def join(chunks):
     pitch_steps, level_steps = [0.0], [0.0]
     for a, b, start in zip(chunks, chunks[1:], starts[1:]):
         fa, fb = f0_near(a.data, a.stop, -1), f0_near(b.data, start, 1)
-        step = 12 * np.log2(fb / fa) if fa and fb else 0.0
+        step = 12 * np.log2(fb * b.pitch / (fa * a.pitch)) if fa and fb else 0.0
         pitch_steps.append(float(np.clip(step, -MAX_PITCH_STEP, MAX_PITCH_STEP)))
         la, lb = level_at(a.audio, a.stop, rate), level_at(b.audio, start, rate)
         quiet = la < SILENCE_DB or lb < SILENCE_DB
@@ -155,6 +156,6 @@ def join(chunks):
             log_gain[j] += w[j] * (np.log(_at(data.gain, position) + 1e-9) + gains[j] * np.log(10) / 20)
             if begin <= frames[j] < end or (i == last and frames[j] == end):
                 f0[j] = _f0_at(data.f0, position)
-                pitch_scale[j] = 2 ** (semitones[j] / 12)
+                pitch_scale[j] = chunk.pitch * 2 ** (semitones[j] / 12)
 
     return Analysis(rate, hop, total, reflection, np.exp(log_gain), f0, residual), pitch_scale

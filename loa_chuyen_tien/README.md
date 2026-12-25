@@ -41,7 +41,7 @@ Trên Windows, thay `python` bằng `.venv\Scripts\python`.
 
 ```
 loa/            chương trình Python
-  units.py        22 đơn vị giọng đọc và 18 câu mẫu
+  units.py        22 đơn vị giọng đọc và 34 câu mẫu
   notification.py tách số tiền từ thông báo
   vn_numbers.py   đọc số tiếng Việt
   wavio.py        đọc, ghi WAV, cắt khoảng lặng
@@ -66,9 +66,12 @@ tests/          kiểm thử
 ## Cách tổng hợp giọng
 
 1. **Tìm ranh giới từ.** Ghép tạm các từ đọc rời theo nội dung câu, rồi căn với câu đọc liền bằng DTW.
-   Ranh giới được dời tới chỗ âm nhỏ nhất gần đó.
+   Ranh giới được dời tới chỗ âm nhỏ nhất gần đó. Riêng giữa nguyên âm và m, n, l, ngh thì cắt ngay lúc nguyên
+   âm khép lại, vì chỗ nhỏ nhất nằm giữa phụ âm: "hai" lấy từ "hai mươi" sẽ còn dính âm "m". Trước "sáu"
+   thì cắt lúc âm s bắt đầu.
 2. **Chọn cụm.** Mỗi từ trong câu đọc liền là một ứng viên. Thuật toán Viterbi chọn chuỗi có chi phí nhỏ
-   nhất, ưu tiên các từ vốn liền nhau và có âm đứng cạnh giống lúc thu.
+   nhất, ưu tiên các từ vốn liền nhau và có âm đứng cạnh giống lúc thu. Câu 19-34 thu ở buổi khác nên được
+   lọc cho âm sắc gần với buổi đầu, và chỉ ghép lẫn hai buổi khi thật có lợi.
 3. **Phân tích LPC.** Khung 25 ms, cách nhau 5 ms. Mỗi khung tính 18 hệ số (tự tương quan + Levinson-Durbin),
    pitch và phần dư.
 4. **Nối cụm.** Dời cho trùng pha, trộn dần phần dư, nội suy hệ số phản xạ, kéo pitch và độ lớn hai bên về gặp nhau.

@@ -11,18 +11,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-# Âm đầu và âm cuối, xếp theo nhóm có ảnh hưởng gần giống nhau lên âm bên cạnh
-_INITIALS = {
-    "mui": {"mootj", "nawm", "moots", "lawm", "muwowif", "muwowi", "linh", "nghinf"},
-    "bat_huu_thanh": {"ba", "boons", "bayr", "ddoongf", "ddax_nhaanj"},
-    "vo_thanh": {"khoong", "hai", "saus", "tams", "chins", "tuw", "trawm", "trieeuj", "tyr"},
-}
-_FINALS = {
-    "mui": {"khoong", "boons", "nawm", "tams", "chins", "lawm", "trawm", "linh", "nghinf", "ddoongf", "ddax_nhaanj"},
-    "nguyen_am": {"hai", "ba", "saus", "bayr", "tuw", "muwowif", "muwowi", "trieeuj", "tyr"},
-    "tac": {"mootj", "moots"},
-}
-ISOLATED_COST = 4.0  # chỉ dùng bản đọc rời khi không còn cách khác
+from .units import FINALS, INITIALS, NASAL_FINALS, SONORANT_INITIALS
+
+ISOLATED_COST = 7.0  # chỉ dùng bản đọc rời khi không còn cách khác
+SESSION_COST = 2.0   # ghép hai buổi thu khác nhau thì giọng dễ lệch
+BLURRED_COST = 1.5   # hai âm mũi liền nhau nhòe vào nhau, cắt ở đâu cũng dính âm bên cạnh
 
 
 @dataclass(frozen=True)
@@ -35,6 +28,7 @@ class Token:
     before: str | None  # đơn vị đứng trước và sau lúc thu
     after: str | None
     isolated: bool = False
+    session: int = 0   # buổi thu
 
 
 @dataclass(frozen=True)
@@ -50,18 +44,23 @@ def _group(groups, unit):
     return next((name for name, members in groups.items() if unit in members), None)
 
 
-def _context_cost(recorded, wanted, groups):
+def _context_cost(recorded, wanted, groups, blurred):
     if recorded == wanted:
         return 0.0
-    if recorded is None or wanted is None:
-        return 1.5
-    return 0.4 if _group(groups, recorded) == _group(groups, wanted) else 1.0
+    if recorded is not None and wanted is not None and _group(groups, recorded) == _group(groups, wanted):
+        return 0.4
+    cost = 1.5 if recorded is None or wanted is None else 1.0
+    return cost + (BLURRED_COST if blurred else 0.0)
 
 
 def target_cost(token, before, after):
     if token.isolated:
         return ISOLATED_COST
-    return _context_cost(token.before, before, _FINALS) + _context_cost(token.after, after, _INITIALS)
+    blurred_start = token.before in NASAL_FINALS and token.unit in SONORANT_INITIALS
+    blurred_end = token.unit in NASAL_FINALS and token.after in SONORANT_INITIALS
+    return _context_cost(token.before, before, FINALS, blurred_start) + _context_cost(
+        token.after, after, INITIALS, blurred_end
+    )
 
 
 def are_adjacent(a, b):
@@ -74,6 +73,7 @@ def join_cost(a, b, edge):
         return 0.0
     left, right = edge(a.source, a.stop), edge(b.source, b.start)
     cost = 0.6 + 0.3 * float(np.sqrt(np.mean((left.spectrum - right.spectrum) ** 2)))
+    cost += SESSION_COST * (a.session != b.session)
     cost += 0.04 * abs(left.level - right.level)
     if left.f0 > 0 and right.f0 > 0:
         cost += 0.08 * abs(12 * np.log2(left.f0 / right.f0))

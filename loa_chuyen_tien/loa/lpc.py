@@ -33,26 +33,29 @@ class Analysis:
 def levinson(r, order):
     """Giải hệ Yule-Walker bằng Levinson-Durbin.
 
+    r là tự tương quan của một khung, hoặc của nhiều khung (mỗi hàng một khung) để tính một lượt.
     Trả về (hệ số a với a[0] = 1, hệ số phản xạ k, năng lượng sai số).
     """
-    a = np.zeros(order + 1)
-    a[0] = 1.0
-    k = np.zeros(order)
-    error = r[0]
+    r = np.asarray(r, dtype=float)
+    a = np.zeros(r.shape[:-1] + (order + 1,))
+    a[..., 0] = 1.0
+    k = np.zeros(r.shape[:-1] + (order,))
+    error = r[..., 0].copy()
     for i in range(order):
-        if error <= 0:
-            break
-        k[i] = -np.dot(a[: i + 1], r[i + 1 : 0 : -1]) / error
-        a[1 : i + 2] += k[i] * a[i::-1]
-        error *= 1 - k[i] ** 2
+        usable = np.where(error > 0, error, np.inf)  # khung hỏng thì k = 0
+        k[..., i] = -np.sum(a[..., : i + 1] * r[..., i + 1 : 0 : -1], axis=-1) / usable
+        a[..., 1 : i + 2] += k[..., i, None] * a[..., i::-1]
+        error = error * (1 - k[..., i] ** 2)
     return a, k, error
 
 
 def reflection_to_lpc(k):
-    a = np.array([1.0])
-    for value in k:
-        a = np.append(a, 0.0)
-        a = a + value * a[::-1]
+    """Đổi hệ số phản xạ sang hệ số a, cho một khung hoặc nhiều khung."""
+    order = k.shape[-1]
+    a = np.zeros(k.shape[:-1] + (order + 1,))
+    a[..., 0] = 1.0
+    for i in range(order):
+        a[..., 1 : i + 2] += k[..., i, None] * a[..., i::-1]
     return a
 
 
@@ -79,23 +82,18 @@ def analyse(x, rate, order=ORDER, window=0.025, hop=0.005):
     hamming = np.hamming(2 * half)
     count = len(x) // hop + 1
 
-    reflection = np.zeros((count, order))
-    gain = np.zeros(count)
-    for i in range(count):
-        frame = padded[i * hop : i * hop + 2 * half] * hamming
-        r = np.array([np.dot(frame[: len(frame) - m], frame[m:]) for m in range(order + 1)])
-        r[0] = r[0] * (1 + 1e-6) + 1e-9  # giữ cho phép chia ổn định khi gần như im lặng
-        _, reflection[i], error = levinson(r, order)
-        gain[i] = np.sqrt(max(error, 0) / np.sum(hamming**2))
+    frames = padded[np.arange(count)[:, None] * hop + np.arange(2 * half)] * hamming
+    r = np.stack([np.sum(frames[:, : 2 * half - m] * frames[:, m:], axis=1) for m in range(order + 1)], axis=1)
+    r[:, 0] = r[:, 0] * (1 + 1e-6) + 1e-9  # giữ cho phép chia ổn định khi gần như im lặng
+    a, reflection, error = levinson(r, order)
+    gain = np.sqrt(np.maximum(error, 0) / np.sum(hamming**2))
 
     # Lọc nghịch A(z) để lấy phần dư
     history = np.concatenate([np.zeros(order), emphasised])
     residual = np.empty(len(x))
     for start in range(0, len(x), hop):
-        a = reflection_to_lpc(_at(reflection, start / hop))
         stop = min(start + hop, len(x))
-        block = history[start : stop + order]
-        residual[start:stop] = np.convolve(block, a, mode="valid")
+        residual[start:stop] = np.convolve(history[start : stop + order], a[start // hop], mode="valid")
     return Analysis(rate, hop, len(x), reflection, gain, track_pitch(x, rate, hop), residual)
 
 

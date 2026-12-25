@@ -30,7 +30,30 @@ UNITS = {
 
 WORD_TO_ID = {word: unit_id for unit_id, word in UNITS.items()}
 
+# Âm đầu và âm cuối, xếp theo nhóm có ảnh hưởng gần giống nhau lên âm bên cạnh.
+# Âm mũi chia theo chỗ khép miệng: "hai" trong "hai mươi" khác "hai" trong "hai nghìn".
+INITIALS = {
+    "m": {"mootj", "moots", "muwowif", "muwowi"},
+    "n_l": {"nawm", "lawm", "linh"},
+    "ngh": {"nghinf"},
+    "bat_huu_thanh": {"ba", "boons", "bayr", "ddoongf", "ddax_nhaanj"},
+    "vo_thanh": {"khoong", "hai", "saus", "tams", "chins", "tuw", "trawm", "trieeuj", "tyr"},
+}
+FINALS = {
+    "m": {"nawm", "tams", "lawm", "trawm"},
+    "n": {"boons", "chins", "nghinf"},
+    "ng_nh": {"khoong", "linh", "ddoongf"},
+    "nguyen_am": {"hai", "ba", "saus", "bayr", "tuw", "muwowif", "muwowi", "trieeuj", "tyr"},
+    "tac": {"mootj", "moots"},
+    "nghi": {"ddax_nhaanj"},  # sau "đã nhận" người đọc luôn nghỉ một chút
+}
+ENDS_WITH_U = {"saus", "trieeuj"}
+SONORANT_INITIALS = INITIALS["m"] | INITIALS["n_l"] | INITIALS["ngh"]
+NASAL_FINALS = FINALS["m"] | FINALS["n"] | FINALS["ng_nh"]
+
 TAKES = 5  # số lần đọc mỗi đơn vị
+
+FIRST_SESSION = 18  # các câu sau số này được thu ở buổi khác, giọng và micro có thể khác
 
 # Câu đọc liền, là nguồn chính để lấy từ và cụm từ. Mỗi đơn vị xuất hiện ít nhất 2 lần.
 SENTENCE_AMOUNTS = [
@@ -52,4 +75,21 @@ SENTENCE_AMOUNTS = [
     12_345_000,
     1_200_000_000,
     8_000_000_000,
+    # Đợt 2, thu buổi khác: bù các cặp từ hay gặp mà 18 câu trên chưa có, như "hai nghìn", "bốn trăm"
+    2_000,
+    3_000,
+    6_000,
+    7_000,
+    8_000,
+    400_000,
+    582_000,
+    6_611_000,
+    123_000,
+    27_000_000,
+    28_000_000,
+    9_114_000,
+    26_000,
+    4_213_000,
+    5_416_000,
+    15_500_000,
 ]
