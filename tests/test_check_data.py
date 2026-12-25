@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import scripts_path
 from wav_samples import square_wave, write_pcm
 from check_data import ListChecker, RecordingChecker
 

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
+import scripts_path
 from wav_samples import square_wave, write_pcm
 from wav_file import WavError, WavFile
 
