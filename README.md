@@ -4,6 +4,7 @@
   [SphinxTrain](https://github.com/cmusphinx/sphinxtrain) và
   [PocketSphinx](https://github.com/cmusphinx/pocketsphinx).
 - **Tổng hợp** chuỗi chữ số bằng pitch và hệ số LPC.
+- **Loa đọc thông báo chuyển tiền** cho Android và iPhone, giọng ghép từ câu thu sẵn bằng pitch và LPC.
 
 ## Cấu trúc
 
@@ -11,6 +12,7 @@
 digit_vn/etc/     từ điển, mô hình ngôn ngữ, danh sách train (800) và test (200)
 digit_vn/wav/     1000 file ghi âm (không đưa lên git)
 thu_am/           trang thu âm chạy trên trình duyệt
+loa_chuyen_tien/  loa đọc thông báo chuyển tiền: chương trình Python, app Android, kiểm thử và tài liệu riêng
 docker/           môi trường biên dịch và huấn luyện
 scripts/          build.sh, train.sh, recognize.sh, check_data.py, synthesize.py và các lớp dùng chung
 tests/            kiểm thử
@@ -61,8 +63,21 @@ python3 scripts/synthesize.py 0912 so.wav
 
 Cách hoạt động và tùy chọn cao độ: [docs/tong_hop.md](docs/tong_hop.md).
 
+## Loa đọc thông báo chuyển tiền
+
+Khi điện thoại nhận thông báo có tiền vào, loa đọc to số tiền, ví dụ "đã nhận bảy mươi hai nghìn đồng".
+Phần này chạy độc lập, chỉ cần Python và numpy:
+
+```bash
+cd loa_chuyen_tien
+python3 -m loa chay
+```
+
+Cách cài đặt, thu âm và nối điện thoại: [loa_chuyen_tien/README.md](loa_chuyen_tien/README.md).
+
 ## Kiểm thử
 
 ```bash
 python3 -m unittest discover -s tests -v
+cd loa_chuyen_tien && python3 -m unittest discover -s tests -t . -v
 ```
