@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thu âm giọng đọc</title>
+<style>
+  body { font: 17px/1.5 system-ui, "Segoe UI", sans-serif; max-width: 760px; margin: 24px auto; padding: 0 16px; color: #1c1c1c; background: #fff; }
+  h1 { font-size: 24px; }
+  button { font: inherit; padding: 8px 16px; cursor: pointer; }
+  kbd { border: 1px solid #999; border-radius: 4px; padding: 0 6px; background: #f4f4f4; }
+  #stage { border: 4px solid #ccc; border-radius: 12px; padding: 24px 16px; margin: 16px 0; text-align: center; }
+  #stage.rec { border-color: #c4161c; background: #fff3f3; }
+  #word { font-size: 64px; font-weight: 700; line-height: 1.2; min-height: 77px; }
+  #word.long { font-size: 32px; }
+  #state { font-weight: 600; min-height: 26px; }
+  #note { min-height: 26px; }
+  .bad { color: #b00020; } .ok { color: #0a6b2d; }
+  progress { width: 100%; height: 14px; }
+  #list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  #list button { padding: 2px 8px; font-size: 14px; border: 1px solid #bbb; border-radius: 6px; background: #fff; color: inherit; }
+  #list .done { background: #e2f3e6; border-color: #7ab98a; }
+  #list .now { outline: 3px solid #1a5fb4; }
+</style>
+</head>
+<body>
+<h1>Thu âm giọng đọc</h1>
+<ul>
+  <li>Một người đọc hết trong một buổi, cùng micro và cùng khoảng cách (khoảng một gang tay).</li>
+  <li>Đóng cửa, tắt quạt. Đọc đều giọng, đúng chữ trên màn hình.</li>
+  <li>Nhấn <kbd>Space</kbd>, đợi khung chuyển đỏ rồi mới đọc. Máy tự dừng; câu dài thì nhấn <kbd>Space</kbd> lần nữa khi đọc xong.</li>
+  <li><kbd>P</kbd> nghe lại, <kbd>←</kbd> <kbd>→</kbd> chuyển mục. Thu lại sẽ ghi đè bản cũ.</li>
+</ul>
+
+<button id="start">Bật micro và bắt đầu</button>
+
+<div id="stage">
+  <div id="count"></div>
+  <div id="word"></div>
+  <div id="state" role="status"></div>
+  <div id="note"></div>
+</div>
+<progress id="bar" value="0"></progress>
+<div id="list"></div>
+
+<script>
+const RATE = 16000;
+const LEAD = 250;  // chờ tiếng gõ phím tắt hẳn rồi mới thu (ms)
+const $ = id => document.getElementById(id);
+let items = [], index = 0, context = null, chunks = null, stopTimer = 0, busy = false;
+
+const WORKLET = `registerProcessor("thu", class extends AudioWorkletProcessor {
+  process(inputs) {
+    if (inputs[0][0]) this.port.postMessage(inputs[0][0].slice());
+    return true;
+  }
+});`;
+
+async function load() {
+  items = await (await fetch("/api/thu-am")).json();
+  const first = items.findIndex(item => !item.xong);
+  index = first < 0 ? 0 : first;
+  $("list").replaceChildren(...items.map((item, i) => {
+    const button = document.createElement("button");
+    button.textContent = item.ten.startsWith("cau_") ? item.ten.replace("cau_", "câu ") : `${item.chu} ${+item.ten.slice(-2)}`;
+    button.onclick = () => { if (!busy) { index = i; show(); } button.blur(); };
+    return button;
+  }));
+  show();
+}
+
+function show(note = "", bad = false) {
+  const item = items[index];
+  const done = items.filter(i => i.xong).length;
+  $("count").textContent = `Mục ${index + 1}/${items.length}, đã thu ${done}`;
+  $("word").textContent = item.chu;
+  $("word").className = item.ten.startsWith("cau_") ? "long" : "";
+  $("bar").max = items.length;
+  $("bar").value = done;
+  $("note").textContent = note;
+  $("note").className = bad ? "bad" : "ok";
+  $("state").textContent = !context ? "Chưa bật micro" : item.xong ? "Đã thu. Space để thu lại, → để đi tiếp" : "Nhấn Space để thu";
+  [...$("list").children].forEach((button, i) => {
+    button.className = (items[i].xong ? "done " : "") + (i === index ? "now" : "");
+  });
+}
+
+$("start").onclick = async () => {
+  $("start").blur();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    const ctx = new AudioContext({ sampleRate: RATE });
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
+    const node = new AudioWorkletNode(ctx, "thu");
+    node.port.onmessage = event => { if (chunks) chunks.push(event.data); };
+    ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination);
+    context = ctx;
+    $("start").hidden = true;
+    show();
+  } catch (error) {
+    show(`Không bật được micro: ${error.message}`, true);
+  }
+};
+
+function startRecording() {
+  busy = true;
+  $("state").textContent = "Chuẩn bị...";
+  $("note").textContent = "";
+  setTimeout(() => {
+    chunks = [];
+    $("stage").className = "rec";
+    $("state").textContent = "ĐANG THU";
+    stopTimer = setTimeout(stopRecording, items[index].giay * 1000);
+  }, LEAD);
+}
+
+async function stopRecording() {
+  clearTimeout(stopTimer);
+  const recorded = chunks;
+  chunks = null;
+  $("stage").className = "";
+  $("state").textContent = "Đang lưu...";
+  const item = items[index];
+  let note = "", bad = true;
+  try {
+    const response = await fetch(`/api/luu?ten=${item.ten}`, {
+      method: "POST", headers: { "Content-Type": "audio/wav" }, body: encodeWav(recorded),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      note = result.loi;
+    } else {
+      item.xong = true;
+      if (result.loi.length) {
+        note = `Đã lưu nhưng ${result.loi.join(", ")}. Nên thu lại.`;
+      } else {
+        note = `Đã lưu "${item.chu}"`;
+        bad = false;
+        if (index < items.length - 1) index++;
+      }
+    }
+  } catch (error) {
+    note = `Không lưu được: ${error.message}. Chương trình Python còn chạy không?`;
+  }
+  busy = false;
+  show(note, bad);
+}
+
+function encodeWav(parts) {
+  const count = parts.reduce((sum, part) => sum + part.length, 0);
+  const view = new DataView(new ArrayBuffer(44 + count * 2));
+  const text = (at, value) => [...value].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF"); view.setUint32(4, 36 + count * 2, true); text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, "data"); view.setUint32(40, count * 2, true);
+  let at = 44;
+  for (const part of parts) for (const sample of part) {
+    view.setInt16(at, Math.max(-1, Math.min(1, sample)) * 32767, true);
+    at += 2;
+  }
+  return view.buffer;
+}
+
+addEventListener("keydown", event => {
+  if (event.repeat || !items.length) return;
+  if (event.code === "Space") {
+    event.preventDefault();
+    if (!context) return;
+    if (!busy) startRecording();
+    else if (chunks && items[index].ten.startsWith("cau_")) stopRecording();
+  } else if (!busy && event.code === "KeyP" && items[index].xong) {
+    new Audio(`/api/file?ten=${items[index].ten}`).play();
+  } else if (!busy && event.code === "ArrowLeft" && index > 0) {
+    index--; show();
+  } else if (!busy && event.code === "ArrowRight" && index < items.length - 1) {
+    index++; show();
+  }
+});
+
+load();
+</script>
+</body>
+</html>
