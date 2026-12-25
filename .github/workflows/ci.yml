@@ -1,0 +1,19 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Kiểm thử
+        run: python3 -m unittest discover -s tests -v
+      - name: Kiểm tra danh sách dữ liệu
+        run: python3 scripts/check_data.py --no-wav
+      - name: Biên dịch công cụ
+        run: bash scripts/build.sh

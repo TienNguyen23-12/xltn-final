@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thu âm 1000 chữ số</title>
+<style>
+  body { font-family: system-ui, "Segoe UI", sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; color: #1c1c1c; background: #fff; }
+  h1 { font-size: 22px; }
+  li { margin: 4px 0; }
+  button { font-size: 18px; padding: 10px 18px; cursor: pointer; }
+  #stage { display: none; text-align: center; border: 4px solid #ddd; border-radius: 12px; padding: 20px; margin-top: 16px; }
+  #stage.rec { border-color: #d11; background: #fff1f1; }
+  #word { font-size: 120px; font-weight: 700; margin: 8px 0; }
+  #state { font-size: 26px; font-weight: 600; min-height: 34px; }
+  #msg { font-size: 18px; min-height: 26px; }
+  .bad { color: #b00; }
+  .ok { color: #060; }
+  progress { width: 100%; height: 16px; }
+  .keys { color: #555; font-size: 15px; }
+  kbd { border: 1px solid #999; border-radius: 4px; padding: 1px 6px; background: #f4f4f4; }
+</style>
+</head>
+<body>
+<h1>Thu âm 1000 file chữ số (0 đến 9, mỗi số 100 lần)</h1>
+
+<details id="guide" open>
+  <summary><b>Đọc trước khi thu</b></summary>
+  <ul>
+    <li>Mở file này bằng <b>Chrome</b> hoặc <b>Edge</b> trên máy tính.</li>
+    <li>Cả 1000 file là giọng của <b>một người</b>. Dùng cùng một micro, cùng phòng, cùng khoảng cách (khoảng một gang tay, hơi lệch miệng).</li>
+    <li>Tắt quạt, tắt nhạc, đóng cửa.</li>
+    <li>Đọc đúng chữ hiện trên màn hình, giọng bình thường. Đọc <b>không, bốn, năm, bảy, một</b>; không đọc "khum, tư, lăm, bẩy, mốt".</li>
+    <li>Nhấn <kbd>Space</kbd>, <b>đợi khung chuyển đỏ</b> rồi mới đọc một từ. Máy tự dừng và tự lưu.</li>
+    <li>Cứ 100 file thì nghỉ và uống nước. Tắt trang lúc nào cũng được, lần sau chọn lại đúng thư mục cũ là thu tiếp.</li>
+  </ul>
+</details>
+
+<p>
+  <button id="start">Chọn thư mục lưu và bật micro</button>
+</p>
+<div id="setupMsg" class="bad"></div>
+
+<div id="stage">
+  <div id="batch"></div>
+  <div id="word"></div>
+  <div id="file"></div>
+  <div id="state"></div>
+  <div id="msg"></div>
+  <p><progress id="bar" max="1000" value="0"></progress><br><span id="count"></span></p>
+  <p class="keys">
+    <kbd>Space</kbd> thu &nbsp; <kbd>P</kbd> nghe lại &nbsp; <kbd>Backspace</kbd> thu lại file trước &nbsp; <kbd>Enter</kbd> vẫn lưu file bị cảnh báo
+  </p>
+  <p class="keys" id="mic"></p>
+</div>
+
+<script>
+'use strict';
+const RATE = 16000;
+const SECONDS = 1.8;
+const DELAY_MS = 200;
+const WORDS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
+
+const two = n => String(n).padStart(2, '0');
+
+const ITEMS = [];
+for (let y = 0; y < 100; y++)
+  for (let x = 0; x < 10; x++)
+    ITEMS.push({ digit: x, name: two(x) + '_' + two(y) + '.wav' });
+
+function encodeWav(samples) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(buf);
+  const text = (at, s) => { for (let i = 0; i < s.length; i++) v.setUint8(at + i, s.charCodeAt(i)); };
+  text(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); text(8, 'WAVE');
+  text(12, 'fmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, RATE, true);
+  v.setUint32(28, RATE * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  text(36, 'data'); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i * 2, Math.round(s < 0 ? s * 32768 : s * 32767), true);
+  }
+  return buf;
+}
+
+function check(samples) {
+  let peak = 0;
+  for (const s of samples) peak = Math.max(peak, Math.abs(s));
+  if (peak < 0.05) return 'Quá nhỏ hoặc không nghe thấy gì. Kiểm tra micro.';
+  if (peak >= 0.99) return 'Bị vỡ tiếng (quá to). Đưa micro ra xa hơn.';
+  const n = Math.round(RATE * 0.08);
+  const rms = a => Math.sqrt(a.reduce((t, s) => t + s * s, 0) / a.length);
+  const limit = Math.max(0.02, peak * 0.15);
+  if (rms(samples.subarray(0, n)) > limit) return 'Có thể mất đầu chữ (hoặc ồn). Đợi khung đỏ rồi hãy đọc.';
+  if (rms(samples.subarray(samples.length - n)) > limit) return 'Có thể mất đuôi chữ (hoặc ồn). Đọc sớm hơn một chút.';
+  return '';
+}
+
+const $ = id => document.getElementById(id);
+let dir = null, ctx = null, chunks = null, got = 0;
+let done = new Set(), pos = 0, busy = false, last = null, pending = null;
+
+function firstMissing(from) {
+  for (let k = 0; k < ITEMS.length; k++) {
+    const i = (from + k) % ITEMS.length;
+    if (!done.has(ITEMS[i].name)) return i;
+  }
+  return -1;
+}
+
+function show(message, cls) {
+  const all = pos < 0;
+  const item = all ? null : ITEMS[pos];
+  $('word').textContent = all ? 'XONG' : WORDS[item.digit];
+  $('file').textContent = all ? '' : item.name;
+  $('batch').textContent = all ? '' : 'Đợt ' + (Math.floor(pos / 100) + 1) + '/10';
+  $('state').textContent = all ? 'Đủ 1000 file.' : 'Nhấn Space để thu';
+  $('bar').value = done.size;
+  $('count').textContent = done.size + ' / 1000 file';
+  $('msg').textContent = message || '';
+  $('msg').className = cls || '';
+}
+
+async function scan() {
+  done = new Set();
+  const wanted = new Set(ITEMS.map(i => i.name));
+  for await (const [name, handle] of dir.entries()) {
+    if (handle.kind !== 'file' || !wanted.has(name)) continue;
+    if ((await handle.getFile()).size > 44) done.add(name);
+  }
+}
+
+async function save(name, samples) {
+  const handle = await dir.getFileHandle(name, { create: true });
+  const out = await handle.createWritable();
+  await out.write(encodeWav(samples));
+  await out.close();
+}
+
+async function startMic() {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+  });
+  ctx = new AudioContext({ sampleRate: RATE });
+  if (ctx.sampleRate !== RATE) throw new Error('Trình duyệt không thu được ở 16 kHz. Hãy dùng Chrome hoặc Edge.');
+  const source = ctx.createMediaStreamSource(stream);
+  const node = ctx.createScriptProcessor(1024, 1, 1);
+  node.onaudioprocess = e => {
+    if (!chunks) return;
+    const data = new Float32Array(e.inputBuffer.getChannelData(0));
+    chunks.push(data);
+    got += data.length;
+  };
+  source.connect(node);
+  node.connect(ctx.destination);
+  $('mic').textContent = 'Micro: ' + stream.getAudioTracks()[0].label;
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function capture() {
+  await ctx.resume();
+  await sleep(DELAY_MS);
+  chunks = []; got = 0;
+  $('stage').classList.add('rec');
+  $('state').textContent = 'ĐỌC';
+  const need = Math.round(RATE * SECONDS);
+  const deadline = Date.now() + SECONDS * 1000 + 3000;
+  while (got < need && Date.now() < deadline) await sleep(20);
+  const all = new Float32Array(got);
+  let at = 0;
+  for (const c of chunks) { all.set(c, at); at += c.length; }
+  chunks = null;
+  $('stage').classList.remove('rec');
+  if (got < need) throw new Error('Micro không gửi âm thanh. Tải lại trang rồi thử lại.');
+  return all.subarray(0, need);
+}
+
+async function keep(samples) {
+  const name = ITEMS[pos].name;
+  await save(name, samples);
+  done.add(name);
+  pos = firstMissing(pos);
+  pending = null;
+  show('Đã lưu ' + name, 'ok');
+  if (done.size && done.size % 100 === 0 && pos >= 0)
+    show('Đã đủ ' + done.size + ' file. Nghỉ một chút nhé.', 'ok');
+}
+
+async function record() {
+  if (pos < 0) return;
+  pending = null;
+  const samples = await capture();
+  last = samples;
+  const warning = check(samples);
+  if (warning) {
+    pending = samples;
+    show(warning + ' Space: thu lại. Enter: vẫn lưu.', 'bad');
+  } else {
+    await keep(samples);
+  }
+}
+
+function play() {
+  if (!last) return;
+  const buffer = ctx.createBuffer(1, last.length, RATE);
+  buffer.copyToChannel(last, 0);
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.connect(ctx.destination);
+  src.start();
+}
+
+function back() {
+  const from = pos < 0 ? ITEMS.length : pos;
+  if (from === 0) return;
+  pos = from - 1;
+  pending = null;
+  show('Thu lại file này, file cũ sẽ bị ghi đè.');
+}
+
+document.addEventListener('keydown', async e => {
+  if (!ctx || !dir) return;
+  if (!['Space', 'Backspace', 'Enter', 'KeyP'].includes(e.code)) return;
+  e.preventDefault();
+  if (e.repeat || busy) return;
+  busy = true;
+  try {
+    if (e.code === 'Space') await record();
+    else if (e.code === 'Enter' && pending) await keep(pending);
+    else if (e.code === 'KeyP') play();
+    else if (e.code === 'Backspace') back();
+  } catch (err) {
+    chunks = null;
+    $('stage').classList.remove('rec');
+    show('Lỗi: ' + err.message, 'bad');
+  } finally {
+    busy = false;
+  }
+});
+
+$('start').addEventListener('click', async () => {
+  $('setupMsg').textContent = '';
+  $('start').blur();
+  try {
+    if (!window.showDirectoryPicker) throw new Error('Trình duyệt này không lưu được vào thư mục. Hãy dùng Chrome hoặc Edge trên máy tính.');
+    const chosen = await window.showDirectoryPicker({ mode: 'readwrite' });
+    if (!ctx) await startMic();
+    dir = chosen;
+    await scan();
+    pos = firstMissing(0);
+    $('stage').style.display = 'block';
+    $('guide').open = false;
+    $('start').textContent = 'Đổi thư mục lưu';
+    show(done.size ? 'Thư mục đã có ' + done.size + ' file, thu tiếp.' : '');
+  } catch (err) {
+    if (err.name !== 'AbortError') $('setupMsg').textContent = 'Lỗi: ' + err.message;
+  }
+});
+</script>
+</body>
+</html>

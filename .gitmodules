@@ -1,0 +1,8 @@
+[submodule "pocketsphinx"]
+	path = pocketsphinx
+	url = https://github.com/cmusphinx/pocketsphinx.git
+	ignore = untracked
+[submodule "sphinxtrain"]
+	path = sphinxtrain
+	url = https://github.com/cmusphinx/sphinxtrain.git
+	ignore = untracked
