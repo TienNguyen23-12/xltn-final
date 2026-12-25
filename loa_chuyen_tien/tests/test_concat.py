@@ -4,14 +4,16 @@ from pathlib import Path
 
 import numpy as np
 
+from loa.align import refine_cuts
 from loa.concat import Chunk, join
 from loa.lpc import analyse, synthesise
 from loa.pitch import track_pitch
-from loa.speaker import Speaker
+from loa.selection import Token, target_cost
+from loa.speaker import Speaker, _drop_bad_cuts, _equaliser, _group_sessions, _skip_pause
 from loa.units import SENTENCE_AMOUNTS
 from loa.vn_numbers import announcement_units
-from loa.wavio import RATE
-from tests.helpers import vowel, write_fake_sentence, write_fake_voice
+from loa.wavio import RATE, read_wav, speech_range, wav_bytes
+from tests.helpers import recording, vowel, write_fake_sentence, write_fake_voice
 
 
 def chunk(x, start, stop):
@@ -49,6 +51,59 @@ class JoinTest(unittest.TestCase):
         self.assertLess(np.abs(12 * np.diff(np.log2(f0))).max(), 1.0)
 
 
+class CutTest(unittest.TestCase):
+    def test_nasal_is_not_left_on_previous_word(self):
+        """Nguyên âm khép lại thành âm mũi lúc 0,2 s; vạch cắt đặt giữa âm mũi phải được dời về đó."""
+        hum = np.convolve(vowel(150), np.hanning(40) / 20, mode="same")
+        x = np.concatenate([vowel(150)[:3200], 0.15 * hum[3200:4800], vowel(150)[4800:]])
+        self.assertAlmostEqual(refine_cuts(x, [0, 4000, 6400], ["hai", "muwowi"])[1] / RATE, 0.2, delta=0.02)
+        # Trước phụ âm khác thì giữ nguyên
+        self.assertEqual(refine_cuts(x, [0, 4000, 6400], ["hai", "trawm"])[1], 4000)
+
+    def test_s_stays_with_its_word(self):
+        """Âm s từ 0,2 đến 0,3 s; vạch cắt đặt sau nó phải được dời về trước nó."""
+        hiss = np.diff(np.random.default_rng(1).standard_normal(1601)) * 0.05
+        x = np.concatenate([vowel(150)[:3200], hiss, vowel(150)[:4000]])
+        self.assertAlmostEqual(refine_cuts(x, [0, 4800, 8800], ["muwowi", "saus"])[1] / RATE, 0.2, delta=0.02)
+
+    def test_key_click_is_not_speech(self):
+        x = recording(vowel(150), silence=0.6)
+        x[1600:1900] = 0.3  # tiếng gõ phím lúc 0,1 s
+        self.assertAlmostEqual(speech_range(x, max_gap=0.8)[0] / RATE, 0.58, delta=0.04)
+
+    def test_bad_cut_is_dropped_with_neighbours(self):
+        good = [Token("nghinf", f"cau_{n}", 2, 0, 4000, "ba", "ddoongf") for n in range(4)]
+        units = ["ddax_nhaanj", "ba", "nghinf", "ddoongf"]
+        bad = [Token(u, "cau_9", i, 0, 1000 if u == "nghinf" else 4000, None, None) for i, u in enumerate(units)]
+        self.assertEqual([t.unit for t in _drop_bad_cuts(good + bad) if t.source == "cau_9"], ["ddax_nhaanj"])
+
+    def test_rerecorded_sentence_joins_the_right_session(self):
+        """Câu 3 được thu lại ở buổi sau nên âm sắc giống các câu 19 trở đi."""
+        old, new = np.zeros(24), np.linspace(-2, 2, 24)
+        spectra = {f"cau_{n:02d}": old for n in range(1, 11)} | {f"cau_{n}": new for n in range(19, 29)}
+        spectra["cau_03"] = new
+        groups = _group_sessions(spectra)
+        self.assertEqual((groups["cau_02"], groups["cau_03"], groups["cau_19"]), (0, 1, 1))
+
+    def test_pause_before_word_is_skipped(self):
+        x = recording(vowel(150), silence=0.2)
+        x[800:900] += 0.02  # tiếng động lẻ lúc 0,05 s
+        self.assertAlmostEqual(_skip_pause(x, 0, len(x)) / RATE, 0.17, delta=0.03)
+
+    def test_equaliser_follows_gains(self):
+        flat = _equaliser(np.zeros(24))
+        self.assertAlmostEqual(np.abs(np.fft.rfft(flat, 1024))[100], 1, delta=0.01)
+        louder = _equaliser(np.full(24, 6.0))
+        self.assertAlmostEqual(20 * np.log10(np.abs(np.fft.rfft(louder, 1024))[100]), 6, delta=0.1)
+
+    def test_blurred_nasals_are_avoided(self):
+        """ "nghìn" thu sau "năm" còn dính âm m, nên không hợp để đặt sau "hai"."""
+        after_m = Token("nghinf", "cau_06", 4, 0, 1, "nawm", "ddoongf")
+        after_vowel = Token("nghinf", "cau_04", 3, 0, 1, "muwowi", "ddoongf")
+        self.assertGreater(target_cost(after_m, "hai", "ddoongf"), target_cost(after_vowel, "hai", "ddoongf") + 1)
+        self.assertEqual(target_cost(after_m, "nawm", "ddoongf"), 0)
+
+
 class SentenceBankTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -57,6 +112,10 @@ class SentenceBankTest(unittest.TestCase):
         write_fake_voice(cls.data / "tu", takes=1)
         for number in (3, 8):
             write_fake_sentence(cls.data / "cau", number, announcement_units(SENTENCE_AMOUNTS[number - 1]))
+        write_fake_sentence(cls.data / "cau", 4, announcement_units(SENTENCE_AMOUNTS[3]))
+        noisy = cls.data / "cau" / "cau_04.wav"
+        x = read_wav(noisy)
+        noisy.write_bytes(wav_bytes(x + 0.06 * np.random.default_rng(1).standard_normal(len(x))))
         short = [u for u in announcement_units(SENTENCE_AMOUNTS[11]) if u != "lawm"]
         write_fake_sentence(cls.data / "cau", 12, short)
         cls.speaker = Speaker(cls.data)
@@ -73,6 +132,9 @@ class SentenceBankTest(unittest.TestCase):
     def test_sentence_with_missing_word_is_rejected(self):
         self.assertIn("cau_12", self.speaker.alignment()["loi"])
         self.assertNotIn("cau_12", {t.source for t in self.speaker.tokens})
+
+    def test_noisy_sentence_is_rejected(self):
+        self.assertIn("ồn", self.speaker.alignment()["loi"]["cau_04"])
 
     def test_recorded_sentence_is_used_whole(self):
         tokens = self.speaker.choose(announcement_units(SENTENCE_AMOUNTS[7]))

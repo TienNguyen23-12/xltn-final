@@ -1,6 +1,6 @@
 # Hướng dẫn thu âm
 
-Thu 128 file: 22 đơn vị × 5 lần và 18 câu đọc liền.
+Thu 144 file: 22 đơn vị × 5 lần và 34 câu đọc liền.
 
 1. Chạy `python -m loa chay`, mở http://localhost:8000/thu-am bằng Chrome hoặc Edge.
 2. Bấm **Bật micro và bắt đầu**.
@@ -15,7 +15,7 @@ Trang hiện 22 từ xoay vòng, không đọc 5 lần liền một từ, để 
 - Một người đọc, thu trong một buổi, cùng micro và cùng khoảng cách.
 - Đóng cửa, tắt quạt và máy lạnh. Nếu trang báo **nền ồn** thì đổi phòng hoặc để micro gần hơn.
 - Đọc đúng chữ trên màn hình: **mốt** khác **một**, **tư** khác **bốn**, **lăm** khác **năm**, **mươi** khác **mười**.
-- 18 câu đọc liền quan trọng nhất: máy lấy từ và cụm từ chủ yếu từ đây. Đọc đủ chữ; lệnh `kiem-tra` sẽ báo câu đọc thiếu.
+- 34 câu đọc liền quan trọng nhất: máy lấy từ và cụm từ chủ yếu từ đây. Đọc đủ chữ; lệnh `kiem-tra` sẽ báo câu đọc thiếu.
 - Câu đọc liền thì đọc tự nhiên như đang báo cho người bán hàng, không ngắt từng chữ.
 
 ## Chọn bản đọc khác

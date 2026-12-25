@@ -20,5 +20,5 @@ Cần điện thoại Android 9 trở lên và [Android Studio](https://develope
 
 - **Không bật được quyền đọc thông báo:** Android 13 trở lên có thể chặn app cài ngoài cửa hàng.
   Vào thông tin ứng dụng, mở menu ⋮ và chọn cho phép cài đặt bị hạn chế, rồi bật lại quyền.
-- **Nhật ký báo lỗi kết nối:** xem phần "Điện thoại không nối được laptop" trong [iphone.md](iphone.md).
+- **Nhật ký báo lỗi kết nối:** xem dòng đầu của bảng "Khi gặp lỗi" trong [iphone.md](iphone.md).
 - **Tắt màn hình một lúc thì không đọc:** tắt tối ưu hóa pin cho app này.

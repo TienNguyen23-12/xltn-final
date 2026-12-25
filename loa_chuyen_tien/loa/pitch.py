@@ -20,14 +20,12 @@ def frame_f0(frame, rate, threshold=0.5):
     r = r / (scale + 1e-9)
 
     inside = r[low : high + 1]
-    if inside.max() < threshold:
+    highest = inside.max()
+    if highest < threshold:
         return 0.0
     # Chọn đỉnh sớm nhất gần bằng đỉnh cao nhất để không nhầm sang nửa cao độ
-    peaks = [
-        k for k in range(low, high + 1)
-        if r[k] >= 0.9 * inside.max() and r[k] >= r[k - 1] and r[k] >= r[k + 1]
-    ]
-    lag = peaks[0] if peaks else low + int(inside.argmax())
+    is_peak = (inside >= 0.9 * highest) & (inside >= r[low - 1 : high]) & (inside >= r[low + 1 : high + 2])
+    lag = low + int(is_peak.argmax() if is_peak.any() else inside.argmax())
 
     a, b, c = r[lag - 1], r[lag], r[lag + 1]
     curve = a - 2 * b + c

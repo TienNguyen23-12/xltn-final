@@ -50,11 +50,16 @@ def _band_levels(x, hop=RATE // 100, size=512, low=200, high=4000):
     return 10 * np.log10(power[:, (freqs >= low) & (freqs <= high)].mean(axis=1) + 1e-10)
 
 
+def _runs(active, max_gap):
+    """Tách các khung 10 ms thành từng đoạn, mỗi đoạn không có khoảng trống quá max_gap giây."""
+    return np.split(active, np.flatnonzero(np.diff(active) > max_gap * 100) + 1)
+
+
 def speech_range(x, max_gap=0.12, margin=0.03):
     """Vị trí đầu và cuối của đoạn có tiếng nói, hoặc None nếu chỉ có im lặng.
 
-    Các đoạn cách nhau dưới max_gap giây được nối lại; lấy đoạn mạnh nhất để bỏ
-    tiếng gõ phím ở đầu hay cuối file.
+    Tiếng động ngắn đứng riêng, như tiếng gõ phím, bị bỏ. Các đoạn còn lại cách nhau dưới
+    max_gap giây được nối lại, rồi lấy đoạn mạnh nhất.
     """
     frame = RATE // 100
     levels = _band_levels(x, frame)
@@ -66,7 +71,9 @@ def speech_range(x, max_gap=0.12, margin=0.03):
     active = np.flatnonzero(levels > threshold)
     if len(active) == 0:
         return None
-    runs = np.split(active, np.flatnonzero(np.diff(active) > max_gap * 100) + 1)
+    bursts = _runs(active, 0.12)
+    active = np.concatenate([b for b in bursts if len(b) >= 6] or bursts)
+    runs = _runs(active, max_gap)
     best = max(runs, key=lambda run: np.sum(10 ** (levels[run] / 10)))
     pad = int(margin * RATE)
     return max(0, best[0] * frame - pad), min(len(x), (best[-1] + 1) * frame + pad)
