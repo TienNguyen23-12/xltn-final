@@ -1,8 +1,9 @@
 # Nhận dạng và tổng hợp chữ số tiếng Việt
 
-Huấn luyện mô hình nhận dạng 10 chữ số (0–9) bằng giọng một người, dùng
-[SphinxTrain](https://github.com/cmusphinx/sphinxtrain) và
-[PocketSphinx](https://github.com/cmusphinx/pocketsphinx).
+- **Nhận dạng** 10 chữ số (0–9) bằng mô hình Markov ẩn, dùng
+  [SphinxTrain](https://github.com/cmusphinx/sphinxtrain) và
+  [PocketSphinx](https://github.com/cmusphinx/pocketsphinx).
+- **Tổng hợp** chuỗi chữ số bằng pitch và hệ số LPC.
 
 ## Cấu trúc
 
@@ -11,9 +12,9 @@ digit_vn/etc/     từ điển, mô hình ngôn ngữ, danh sách train (800) v�
 digit_vn/wav/     1000 file ghi âm (không đưa lên git)
 thu_am/           trang thu âm chạy trên trình duyệt
 docker/           môi trường biên dịch và huấn luyện
-scripts/          check_data.py, build.sh, train.sh, recognize.sh
-tests/            kiểm thử cho check_data.py
-docs/             hướng dẫn thu âm
+scripts/          build.sh, train.sh, recognize.sh, check_data.py, synthesize.py và các lớp dùng chung
+tests/            kiểm thử
+docs/             hướng dẫn thu âm, cách tổng hợp, nhật ký
 sphinxtrain/      submodule
 pocketsphinx/     submodule
 ```
@@ -38,7 +39,9 @@ git submodule update --init
 
 Không dùng `--recursive`: SphinxTrain có một submodule con cần khóa SSH.
 
-## Sử dụng
+Phần tổng hợp chỉ cần Python, numpy và scipy, nên chạy được thẳng trên Windows.
+
+## Nhận dạng
 
 | Bước | Lệnh |
 |---|---|
@@ -50,13 +53,16 @@ Không dùng `--recursive`: SphinxTrain có một submodule con cần khóa SSH.
 
 Mô hình nằm ở `digit_vn/model_parameters/digit_vn.ci_cont`, kết quả chấm ở `digit_vn/result/`.
 
+## Tổng hợp
+
+```bash
+python3 scripts/synthesize.py 0912 so.wav
+```
+
+Cách hoạt động và tùy chọn cao độ: [docs/tong_hop.md](docs/tong_hop.md).
+
 ## Kiểm thử
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
-
-## Giới hạn
-
-Tập train và test đều là giọng của một người, nên tỉ lệ đúng trên tập test không nói lên
-độ chính xác với người khác.

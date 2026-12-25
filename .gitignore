@@ -18,4 +18,5 @@ digit_vn/etc/sphinx_train.cfg
 digit_vn/etc/sphinx_train.resolved.json
 digit_vn/etc/feat.params
 
+*.wav
 __pycache__/
