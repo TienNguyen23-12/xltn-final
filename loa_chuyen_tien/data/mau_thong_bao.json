@@ -1,0 +1,17 @@
+[
+  {"ten": "Dấu cộng, có số dư", "text": "TK 01xxx789|GD: +50,000VND 25/12/26 16:25|SD: 1,550,000VND|ND: tien com trua", "huong": "vao", "so_tien": 50000},
+  {"ten": "Số dư đứng đầu", "text": "SD TK 0123456789 +200,000VND luc 25-12-2026 10:20:11. SD 5,200,000VND. Ref CT.123456.tra tien", "huong": "vao", "so_tien": 200000},
+  {"ten": "Đơn vị tiền đứng trước", "text": "+ VND 1,250,000\nTài khoản: 19xxxx88\nSố dư: VND 3,000,000\nNội dung: hoc phi", "huong": "vao", "so_tien": 1250000},
+  {"ten": "Chữ, không có dấu cộng", "text": "Bạn vừa nhận được 24.000đ từ NGUYEN VAN A. Số dư ví: 124.000đ", "huong": "vao", "so_tien": 24000},
+  {"ten": "Số dư tăng", "text": "Số dư tài khoản tăng 105.000 VND lúc 09:15. Số dư hiện tại: 805.000 VND", "huong": "vao", "so_tien": 105000},
+  {"ten": "Người khác chuyển cho bạn", "text": "TRAN THI B đã chuyển cho bạn 2.000.000đ", "huong": "vao", "so_tien": 2000000},
+  {"ten": "Có phần thập phân", "text": "TK 88xx11 GD +75,000.00 VND. Số dư 975,000.00 VND", "huong": "vao", "so_tien": 75000},
+  {"ten": "Nội dung đứng trước số tiền", "text": "Biến động số dư\nNội dung: chuyen +9,000,000 VND nhe\nGiao dịch: +10,000 VND", "huong": "vao", "so_tien": 10000},
+  {"ten": "Nội dung cố tình ghi số lớn", "text": "TK 01xxx789|GD: +1,000VND|SD: 51,000VND|ND: +5,000,000 VND da nhan", "huong": "vao", "so_tien": 1000},
+  {"ten": "Tiền ra, dấu trừ", "text": "TK 01xxx789|GD: -50,000VND 25/12/26 17:00|SD: 1,500,000VND|ND: mua sach", "huong": "ra", "so_tien": 50000},
+  {"ten": "Tiền ra, bằng chữ", "text": "Bạn đã chuyển 300.000đ đến LE VAN C thành công", "huong": "ra", "so_tien": 300000},
+  {"ten": "Thanh toán", "text": "Thanh toán thành công 89.000đ tại CUA HANG D", "huong": "ra", "so_tien": 89000},
+  {"ten": "Mã OTP", "text": "Mã OTP của bạn là 123456 cho giao dịch 500.000 VND", "huong": "khong_ro", "so_tien": null},
+  {"ten": "Quảng cáo", "text": "Ưu đãi cuối năm: nhận được 50.000đ khi mời bạn bè", "huong": "khong_ro", "so_tien": null},
+  {"ten": "Tin nhắn thường", "text": "Chiều nay 16:30 họp nhóm nha, gọi +84901234567", "huong": "khong_ro", "so_tien": null}
+]
