@@ -1,69 +1,80 @@
-import array
-import sys
 import tempfile
 import unittest
-import wave
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
+from wav_samples import square_wave, write_pcm
+from check_data import ListChecker, RecordingChecker
 
-import check_data  # noqa: E402
-
-
-def write_wav(path, level=8000, rate=16000, seconds=1.0):
-    samples = array.array("h", [level, -level] * int(rate * seconds / 2))
-    if sys.byteorder == "big":
-        samples.byteswap()
-    with wave.open(str(path), "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(rate)
-        wav.writeframes(samples.tobytes())
+ETC = Path(__file__).resolve().parent.parent / "digit_vn" / "etc"
 
 
-class CheckWav(unittest.TestCase):
+class RecordingCheckerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.path = Path(self.tmp.name) / "a.wav"
+        self.addCleanup(self.tmp.cleanup)
+        self.checker = RecordingChecker(Path(self.tmp.name))
 
-    def tearDown(self):
-        self.tmp.cleanup()
+    def record(self, **options):
+        rate = options.get("rate", 16000)
+        write_pcm(Path(self.tmp.name) / "a.wav", square_wave(**options), rate)
 
-    def test_good_file(self):
-        write_wav(self.path)
-        self.assertIsNone(check_data.check_wav(self.path))
+    def assert_problem(self, message, blocks_training):
+        problem = self.checker.find_problem("a")
+        self.assertIn(message, problem.message)
+        self.assertEqual(problem.blocks_training, blocks_training)
 
-    def test_problems(self):
-        self.assertEqual(check_data.check_wav(self.path), "thiếu file")
-        write_wav(self.path, rate=8000)
-        self.assertIn("sai định dạng", check_data.check_wav(self.path))
-        write_wav(self.path, seconds=0.1)
-        self.assertEqual(check_data.check_wav(self.path), "quá ngắn")
-        write_wav(self.path, level=10)
-        self.assertEqual(check_data.check_wav(self.path), "quá nhỏ hoặc im lặng")
-        write_wav(self.path, level=32767)
-        self.assertEqual(check_data.check_wav(self.path), "bị vỡ tiếng")
+    def test_good_recording(self):
+        self.record()
+        self.assertIsNone(self.checker.find_problem("a"))
+
+    def test_problems_that_block_training(self):
+        self.assert_problem("thiếu file", True)
+        self.record(rate=8000)
+        self.assert_problem("sai định dạng", True)
+        self.record(seconds=0.1)
+        self.assert_problem("quá ngắn", True)
+
+    def test_problems_that_only_warn(self):
+        self.record(level=10)
+        self.assert_problem("quá nhỏ hoặc im lặng", False)
+        self.record(level=32767)
+        self.assert_problem("bị vỡ tiếng", False)
 
 
-class CheckLists(unittest.TestCase):
+class ListCheckerTest(unittest.TestCase):
     def test_project_lists_are_consistent(self):
-        ids, errors = check_data.check_lists(ROOT / "digit_vn" / "etc")
+        ids, errors = ListChecker(ETC).check()
         self.assertEqual(errors, [])
-        expected = {f"{x:02d}_{y:02d}" for x in range(10) for y in range(100)}
-        self.assertEqual(set(ids), expected)
+        self.assertEqual(set(ids), {f"{x:02d}_{y:02d}" for x in range(10) for y in range(100)})
 
-    def test_wrong_word_is_reported(self):
+    def check_broken_lists(self, train, test):
         with tempfile.TemporaryDirectory() as tmp:
             etc = Path(tmp)
             (etc / "digit_vn.dic").write_text("khoong KH OONG\nmootj M OOTJ\n", encoding="utf-8")
-            for part, file_id, word in (("train", "00_00", "mootj"), ("test", "01_00", "mootj")):
-                (etc / f"digit_vn_{part}.fileids").write_text(file_id + "\n", encoding="utf-8")
-                (etc / f"digit_vn_{part}.transcription").write_text(
-                    f"<s> {word} </s> ({file_id})\n", encoding="utf-8")
-            _, errors = check_data.check_lists(etc)
-            self.assertEqual(len(errors), 1)
-            self.assertIn("00_00", errors[0])
+            for part, (file_ids, transcription) in (("train", train), ("test", test)):
+                (etc / f"digit_vn_{part}.fileids").write_text(file_ids, encoding="utf-8")
+                (etc / f"digit_vn_{part}.transcription").write_text(transcription, encoding="utf-8")
+            return ListChecker(etc).check()[1]
+
+    def test_wrong_word_is_reported(self):
+        errors = self.check_broken_lists(
+            train=("00_00\n", "<s> mootj </s> (00_00)\n"),
+            test=("01_00\n", "<s> mootj </s> (01_00)\n"),
+        )
+        self.assertEqual(errors, ["train: 00_00 ghi 'mootj', đúng ra là 'khoong'"])
+
+    def test_every_kind_of_list_error_is_reported(self):
+        errors = self.check_broken_lists(
+            train=("00_00\n00_01\n09_00\n", "<s> khoong </s> (00_00)\nhỏng\n<s> mootj </s> (09_00)\n"),
+            test=("00_00\n", "<s> khoong </s> (00_00)\n<s> mootj </s> (01_05)\n"),
+        )
+        self.assertCountEqual(errors, [
+            "train: dòng transcription sai định dạng: hỏng",
+            "train: 00_01 không có transcription",
+            "train: tên 09_00 không bắt đầu bằng mã chữ số",
+            "00_00: xuất hiện ở cả train và test",
+            "test: 01_05 có transcription nhưng không có trong fileids",
+        ])
 
 
 if __name__ == "__main__":

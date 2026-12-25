@@ -1,124 +1,164 @@
 #!/usr/bin/env python3
-"""Kiểm tra danh sách train/test và các file ghi âm trước khi huấn luyện.
-
-    python3 scripts/check_data.py            # kiểm tra cả danh sách và wav
-    python3 scripts/check_data.py --no-wav   # chỉ kiểm tra danh sách
-"""
 import argparse
-import array
 import re
 import sys
-import wave
+from dataclasses import dataclass
 from pathlib import Path
 
-RATE = 16000
-MIN_SECONDS = 0.3
-MIN_PEAK = 0.05
-CLIP_PEAK = 0.99
+import numpy as np
 
-LINE = re.compile(r"^<s>\s+(.+?)\s+</s>\s+\((\S+)\)$")
+from wav_file import SAMPLE_RATE, WavError, WavFile
+
+DATABASE = Path(__file__).resolve().parent.parent / "digit_vn"
 
 
 def read_lines(path):
-    return [s.strip() for s in path.read_text(encoding="utf-8").splitlines() if s.strip()]
+    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def load_words(dic_path):
-    """Các từ theo thứ tự trong từ điển: từ thứ i là chữ số i. Bỏ qua biến thể 'tu(2)'."""
-    words = []
-    for line in read_lines(dic_path):
-        word = line.split()[0]
-        if not re.search(r"\(\d+\)$", word):
-            words.append(word)
-    return words
+class Lexicon:
+    VARIANT = re.compile(r"\(\d+\)$")
+    DIGIT_PREFIX = re.compile(r"^(\d\d)_")
+
+    def __init__(self, dictionary_path):
+        entries = [line.split()[0] for line in read_lines(dictionary_path)]
+        self.words = [word for word in entries if not self.VARIANT.search(word)]
+
+    def expected_word(self, file_id):
+        prefix = self.DIGIT_PREFIX.match(file_id)
+        if prefix is None or int(prefix.group(1)) >= len(self.words):
+            return None
+        return self.words[int(prefix.group(1))]
+
+    def base_word(self, spoken):
+        return self.VARIANT.sub("", spoken)
 
 
-def check_lists(etc, name="digit_vn"):
-    """Trả về (danh sách id, danh sách lỗi)."""
-    errors = []
-    words = load_words(etc / f"{name}.dic")
-    all_ids = []
-    seen = {}
-    for part in ("train", "test"):
-        ids = read_lines(etc / f"{name}_{part}.fileids")
-        transcripts = {}
-        for line in read_lines(etc / f"{name}_{part}.transcription"):
-            match = LINE.match(line)
-            if not match:
-                errors.append(f"{part}: dòng transcription sai định dạng: {line}")
-                continue
-            transcripts[match.group(2)] = match.group(1)
-        for file_id in ids:
-            if file_id in seen:
-                errors.append(f"{file_id}: xuất hiện ở cả {seen[file_id]} và {part}")
-                continue
-            seen[file_id] = part
-            all_ids.append(file_id)
-            if file_id not in transcripts:
-                errors.append(f"{part}: {file_id} không có transcription")
-                continue
-            digit = re.match(r"^(\d\d)_", file_id)
-            if not digit or int(digit.group(1)) >= len(words):
-                errors.append(f"{part}: tên {file_id} không bắt đầu bằng mã chữ số")
-                continue
-            expected = words[int(digit.group(1))]
-            spoken = re.sub(r"\(\d+\)$", "", transcripts[file_id])
-            if spoken != expected:
-                errors.append(f"{part}: {file_id} ghi '{spoken}', đúng ra là '{expected}'")
-        for extra in sorted(set(transcripts) - set(ids)):
-            errors.append(f"{part}: {extra} có transcription nhưng không có trong fileids")
-    return all_ids, errors
+class ListChecker:
+    PARTS = ("train", "test")
+    TRANSCRIPTION = re.compile(r"^<s>\s+(.+?)\s+</s>\s+\((\S+)\)$")
+
+    def __init__(self, etc, name="digit_vn"):
+        self._etc = etc
+        self._name = name
+        self._lexicon = Lexicon(etc / f"{name}.dic")
+
+    def check(self):
+        errors = []
+        part_of = {}
+        for part in self.PARTS:
+            ids = read_lines(self._etc / f"{self._name}_{part}.fileids")
+            transcripts, malformed = self._read_transcripts(part)
+            errors += malformed
+            for file_id in ids:
+                if file_id in part_of:
+                    errors.append(f"{file_id}: xuất hiện ở cả {part_of[file_id]} và {part}")
+                    continue
+                part_of[file_id] = part
+                error = self._entry_error(file_id, transcripts)
+                if error:
+                    errors.append(f"{part}: {error}")
+            errors += [
+                f"{part}: {extra} có transcription nhưng không có trong fileids"
+                for extra in sorted(set(transcripts) - set(ids))
+            ]
+        return list(part_of), errors
+
+    def _read_transcripts(self, part):
+        transcripts, malformed = {}, []
+        for line in read_lines(self._etc / f"{self._name}_{part}.transcription"):
+            match = self.TRANSCRIPTION.match(line)
+            if match:
+                transcripts[match.group(2)] = match.group(1)
+            else:
+                malformed.append(f"{part}: dòng transcription sai định dạng: {line}")
+        return transcripts, malformed
+
+    def _entry_error(self, file_id, transcripts):
+        if file_id not in transcripts:
+            return f"{file_id} không có transcription"
+        expected = self._lexicon.expected_word(file_id)
+        if expected is None:
+            return f"tên {file_id} không bắt đầu bằng mã chữ số"
+        spoken = self._lexicon.base_word(transcripts[file_id])
+        if spoken != expected:
+            return f"{file_id} ghi '{spoken}', đúng ra là '{expected}'"
+        return None
 
 
-def check_wav(path):
-    """Trả về lời báo lỗi, hoặc None nếu file dùng được."""
-    if not path.is_file():
-        return "thiếu file"
-    try:
-        with wave.open(str(path), "rb") as wav:
-            rate, channels, width = wav.getframerate(), wav.getnchannels(), wav.getsampwidth()
-            frames = wav.readframes(wav.getnframes())
-    except (wave.Error, EOFError) as err:
-        return f"không đọc được ({err})"
-    if (rate, channels, width) != (RATE, 1, 2):
-        return f"sai định dạng: {rate} Hz, {channels} kênh, {8 * width}-bit (cần 16000 Hz, mono, 16-bit)"
-    samples = array.array("h", frames[: len(frames) // 2 * 2])
-    if sys.byteorder == "big":
-        samples.byteswap()
-    if len(samples) < RATE * MIN_SECONDS:
-        return "quá ngắn"
-    peak = max(map(abs, samples)) / 32768
-    if peak < MIN_PEAK:
-        return "quá nhỏ hoặc im lặng"
-    if peak >= CLIP_PEAK:
-        return "bị vỡ tiếng"
-    return None
+@dataclass(frozen=True)
+class RecordingProblem:
+    message: str
+    blocks_training: bool
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--db", type=Path, default=Path(__file__).resolve().parent.parent / "digit_vn")
-    parser.add_argument("--no-wav", action="store_true", help="chỉ kiểm tra danh sách")
-    args = parser.parse_args(argv)
+class RecordingChecker:
+    MIN_SECONDS = 0.3
+    MIN_PEAK = 0.05
+    CLIP_PEAK = 0.99
 
-    ids, errors = check_lists(args.db / "etc", "digit_vn")
-    warnings = []
-    if not args.no_wav:
-        for file_id in ids:
-            problem = check_wav(args.db / "wav" / f"{file_id}.wav")
-            if problem is None:
-                continue
-            # Tiếng vỡ hoặc nhỏ vẫn train được; thiếu file và sai định dạng thì không
-            soft = problem in ("quá nhỏ hoặc im lặng", "bị vỡ tiếng")
-            (warnings if soft else errors).append(f"{file_id}.wav: {problem}")
+    def __init__(self, wav_dir):
+        self._wav_dir = wav_dir
 
-    for label, items in (("CẢNH BÁO", warnings), ("LỖI", errors)):
-        for item in items[:20]:
+    def find_problem(self, file_id):
+        try:
+            samples = WavFile(self._wav_dir / f"{file_id}.wav").read()
+        except WavError as error:
+            return RecordingProblem(str(error), blocks_training=True)
+        if len(samples) < SAMPLE_RATE * self.MIN_SECONDS:
+            return RecordingProblem("quá ngắn", blocks_training=True)
+        peak = np.abs(samples).max()
+        if peak < self.MIN_PEAK:
+            return RecordingProblem("quá nhỏ hoặc im lặng", blocks_training=False)
+        if peak >= self.CLIP_PEAK:
+            return RecordingProblem("bị vỡ tiếng", blocks_training=False)
+        return None
+
+
+class DataReport:
+    MAX_SHOWN = 20
+
+    def __init__(self, ids, errors):
+        self._total = len(ids)
+        self._errors = list(errors)
+        self._warnings = []
+
+    @property
+    def has_errors(self):
+        return bool(self._errors)
+
+    def add(self, file_id, problem):
+        target = self._errors if problem.blocks_training else self._warnings
+        target.append(f"{file_id}.wav: {problem.message}")
+
+    def show(self):
+        self._show_group("CẢNH BÁO", self._warnings)
+        self._show_group("LỖI", self._errors)
+        print(f"{self._total} mục, {len(self._errors)} lỗi, {len(self._warnings)} cảnh báo")
+
+    def _show_group(self, label, items):
+        for item in items[: self.MAX_SHOWN]:
             print(f"{label}: {item}")
-        if len(items) > 20:
-            print(f"{label}: ... và {len(items) - 20} mục nữa")
-    print(f"{len(ids)} mục, {len(errors)} lỗi, {len(warnings)} cảnh báo")
-    return 1 if errors else 0
+        if len(items) > self.MAX_SHOWN:
+            print(f"{label}: ... và {len(items) - self.MAX_SHOWN} mục nữa")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Kiểm tra danh sách train/test và file ghi âm")
+    parser.add_argument("--db", type=Path, default=DATABASE)
+    parser.add_argument("--no-wav", action="store_true", help="chỉ kiểm tra danh sách")
+    args = parser.parse_args()
+
+    ids, errors = ListChecker(args.db / "etc").check()
+    report = DataReport(ids, errors)
+    if not args.no_wav:
+        checker = RecordingChecker(args.db / "wav")
+        for file_id in ids:
+            problem = checker.find_problem(file_id)
+            if problem:
+                report.add(file_id, problem)
+    report.show()
+    return 1 if report.has_errors else 0
 
 
 if __name__ == "__main__":

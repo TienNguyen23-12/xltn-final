@@ -11,6 +11,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+      - name: Cài thư viện Python
+        run: sudo apt-get update && sudo apt-get install -y python3-numpy python3-scipy
       - name: Kiểm thử
         run: python3 -m unittest discover -s tests -v
       - name: Kiểm tra danh sách dữ liệu
