@@ -27,4 +27,4 @@ python3 scripts/synthesize.py 0912 so_cao.wav --pitch 1.3
 - Chỉ đọc được chữ số 0–9, đọc rời từng số. "12" đọc là "một hai", không phải "mười hai".
 - Cần có file ghi âm trong `digit_vn/wav`.
 - Nguồn xung đơn giản nên giọng nghe máy móc hơn giọng thật.
-- Đưa thẳng file tổng hợp vào `recognize.sh`: nhận đúng 9/10 chữ số, số 8 trả về rỗng. Mô hình được train trên bản ghi 1,8 giây có nền phòng thu, còn file tổng hợp ngắn hơn và gần như không có khoảng lặng.
+- Đưa thẳng file tổng hợp vào `recognize.sh`: nhận đúng 9/10 chữ số ở cao độ gốc, 8/10 ở 0.8 và 7/10 ở 1.3. Các lần sai (số 0, 1, 8) đều trả về rỗng, không nhầm sang số khác. Mô hình được train trên bản ghi 1,8 giây có nền phòng thu, còn file tổng hợp ngắn hơn và gần như không có khoảng lặng.

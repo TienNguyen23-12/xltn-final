@@ -10,3 +10,4 @@ Mỗi dòng ghi một phần việc: làm gì và kiểm chứng ra sao.
 | 2026-12-25 | Nhận dạng | Bật `CFG_CI_MGAU`: 8 Gaussian mỗi trạng thái thay vì 1. Train lại trong Docker | Tập test 200 file: đúng 200/200 từ, chèn thừa 2, WER 1% (trước đó 7%) |
 | 2026-12-25 | Tổng hợp | Thêm `PitchDetector`, `LpcAnalyzer`, `LpcSynthesizer` | Khung pitch nhảy sai giảm từ 52 xuống 4 trên 190 bản ghi sau khi loại cộng hưởng phụ âm |
 | 2026-12-25 | Tổng hợp | Thêm `synthesize.py`: ghép chữ số, chỉnh cao độ, ghi log | 29/29 test đạt. Tổng hợp lại 200 file test, đặt vào nền bản ghi gốc, Sphinx sai 4 (cao độ gốc), 7 (0.8), 6 (1.3) |
+| 2026-12-25 | Kiểm thử | Chạy lại toàn bộ bằng các lệnh người dùng sẽ dùng | 29/29 unit test đạt; `recognize.sh` đúng 199/200 file test; file tổng hợp đưa thẳng vào `recognize.sh`: 9/10, 8/10 (0.8), 7/10 (1.3) |
