@@ -110,11 +110,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _save_recording(self):
         self._require_local()
+        body = self._body(MAX_WAV)  # đọc trước rồi mới báo lỗi, cùng lý do như trong _body
         # Trang web lạ không gửi được kiểu này nếu máy chủ không cho phép
         if self.headers.get_content_type() != "audio/wav":
             raise HttpError(415, "Cần audio/wav")
         path = self._recording_path()
-        body = self._body(MAX_WAV)
         try:
             _, problems = inspect(read_wav(io.BytesIO(body)))
         except (ValueError, EOFError, wave.Error) as err:
@@ -166,6 +166,9 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", 0))
         except ValueError:
             length = -1
+        if length > limit:
+            # Đọc bỏ phần gửi thừa, nếu không kết nối bị ngắt trước khi bên kia nhận được lỗi
+            self.rfile.read(min(length, 2 * MAX_WAV))
         if not 0 < length <= limit:
             raise HttpError(413 if length > limit else 400, "Nội dung rỗng hoặc quá lớn")
         return self.rfile.read(length)
