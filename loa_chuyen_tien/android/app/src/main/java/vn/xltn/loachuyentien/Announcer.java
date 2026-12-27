@@ -5,6 +5,7 @@ import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.os.SystemClock;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -24,11 +25,15 @@ final class Announcer {
     // Một luồng duy nhất: hai khoản tiền đến sát nhau được đọc lần lượt, không chồng tiếng
     private static final ExecutorService QUEUE = Executors.newSingleThreadExecutor();
 
+    // Tiếng "ting" của thông báo to hơn giọng đọc và kéo dài gần một giây: đợi nó kêu xong
+    private static final long CHIME_MS = 1500;
+
     private Announcer() {
     }
 
     static void announce(Context context, String text) {
         Context app = context.getApplicationContext();
+        long start = SystemClock.elapsedRealtime() + CHIME_MS;
         QUEUE.execute(() -> {
             Settings settings = new Settings(app);
             try {
@@ -37,6 +42,7 @@ final class Announcer {
                     settings.addLog("Bỏ qua: không phải tiền vào");
                     return;
                 }
+                Thread.sleep(Math.max(0, start - SystemClock.elapsedRealtime()));
                 play(app, wav);
                 settings.addLog("Đã đọc một khoản tiền vào");
             } catch (IOException | InterruptedException | IllegalArgumentException error) {
